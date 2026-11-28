@@ -1,0 +1,33 @@
+name: paper-trade
+
+on:
+  schedule:
+    - cron: "0 13 * * 0-4" # Sun-Thu, after the EGX close (14:30 Cairo)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: uv sync
+      - name: Record daily decision
+        run: uv run egx-ai paper-trade
+      - name: Commit decision record
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/decisions/decisions.jsonl
+          if git diff --cached --quiet; then
+            echo "No new decision."
+          else
+            git commit -m "chore(paper): daily decision"
+            git push
+          fi

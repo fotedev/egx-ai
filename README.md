@@ -73,6 +73,8 @@ Reports land in `reports/`: `equity_curves.png`, `weights_over_time.png`,
 | `optimize [--asof YYYY-MM-DD]` | print Black-Litterman weights for a date |
 | `backtest` | monthly-rebalance walk-forward backtest |
 | `collect-news` | collect RSS headlines (dedup by URL) |
+| `robustness [--runs N]` | placebo test + multi-window sweep + attribution |
+| `paper-trade` | record today's decision into the public track record |
 | `run-all` | pull-data → train → backtest |
 
 ## Configuration
@@ -92,6 +94,35 @@ came back empty; remove or replace those in the config.
 `.github/workflows/collect-news.yml` runs hourly once pushed to GitHub
 (`workflow_dispatch` lets you trigger it manually). Feed failures are logged
 and skipped; feeds are configured in `settings.yaml`.
+
+## Robustness
+
+A strong backtest with a weak signal is a red flag, so `robustness`
+stress-tests the result before anyone believes it:
+
+- **Placebo test** — re-solves the identical portfolio machinery with each
+  rebalance's expected returns randomly permuted across stocks. If the real
+  return sits inside the placebo distribution, the return belongs to the
+  optimizer's prior, not the model.
+- **Multi-window sweep** — the backtest repeated over 12/18/24-month windows
+  ending at different offsets: does it beat the basket consistently or once?
+- **Per-rebalance attribution** — which monthly decisions drove the result.
+
+```bash
+uv run egx-ai robustness     # -> reports/robustness.csv, robustness_windows.csv
+```
+
+## Paper trading
+
+`paper-trade` records each trading day's expected returns and portfolio
+weights into `data/decisions/decisions.jsonl` (committed) — a public,
+timestamped track record that accumulates without hindsight. The GitHub
+Action runs it Sunday–Thursday after the EGX close. Weights are research
+artifacts, not investment advice.
+
+```bash
+uv run egx-ai paper-trade
+```
 
 ## Roadmap
 

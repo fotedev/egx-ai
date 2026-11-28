@@ -7,10 +7,14 @@ until the next rebalance. Commissions are charged on turnover; the remainder
 sits in cash (zero yield). Benchmarks: equal-weight basket (EGX30 proxy), the
 EGX30 index when Yahoo serves it, T-bills at a constant yield, and a plain
 USD holding.
+
+run_backtest_core() separates signal generation from portfolio mechanics so
+placebo runs can re-use the identical machinery with permuted views.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 
 import matplotlib
@@ -60,48 +64,132 @@ def _rebalance_dates(dates: pd.DatetimeIndex) -> set[pd.Timestamp]:
     return set(series.groupby([series.index.year, series.index.month]).first())
 
 
-def run_backtest(settings: dict | None = None) -> dict:
-    settings = settings or load_settings()
-    ensure_dirs()
-    cfg = settings["backtest"]
-    commission = cfg["commission_per_side"]
-    tbill_rate = cfg["tbill_annual_rate"]
-
-    matrix = load_close_matrix(settings).dropna(how="any")
-    rets = matrix.pct_change()
-
-    dataset = load_dataset(settings)
-    test_start = matrix.index[-1] - pd.DateOffset(months=cfg["months"])
-    dates = matrix.index[matrix.index >= test_start]
-    if len(dates) < 60:
-        raise ValueError("Test window too short; increase history_years or reduce backtest months.")
-    LOGGER.info("backtest window: %s -> %s (%d trading days)", dates[0].date(), dates[-1].date(), len(dates))
-
-    usd = load_series(settings["macro"]["usd_ticker"]).reindex(dates).ffill()
-    usd_norm = usd / usd.iloc[0]
-
-    rebalance_set = _rebalance_dates(dates)
-    equity = pd.Series(index=dates, dtype=float, name="strategy_egp")
+def _simulate(
+    views: dict[pd.Timestamp, pd.Series],
+    dates: pd.DatetimeIndex,
+    rets: pd.DataFrame,
+    settings: dict,
+) -> tuple[pd.Series, list[dict]]:
+    """Fixed-weight drift loop given {rebalance_date -> expected-return Series}."""
+    commission = settings["backtest"]["commission_per_side"]
     weights: dict[str, float] = {}
-    rebalance_weights: dict[pd.Timestamp, dict[str, float]] = {}
     value = 1.0
+    equity = pd.Series(index=dates, dtype=float, name="strategy_egp")
+    rebalances: list[dict] = []
     for date in dates:
-        if date in rebalance_set:
-            expected = expected_returns_at(date, dataset, settings)
-            new_weights = build_weights(expected, date, settings)
+        if date in views:
+            new_weights = build_weights(views[date], date, settings)
             value *= 1.0 - turnover_cost(weights, new_weights, commission)
             weights = dict(new_weights)
-            rebalance_weights[date] = dict(new_weights)
+            rebalances.append({"date": date, "weights": dict(new_weights)})
         day_ret = rets.loc[date].fillna(0.0)
         gross = sum(w * day_ret.get(t, 0.0) for t, w in weights.items())
         value *= 1.0 + gross
         if 1.0 + gross != 0.0:
             weights = {t: w * (1.0 + day_ret.get(t, 0.0)) / (1.0 + gross) for t, w in weights.items()}
         equity.loc[date] = value
+    return equity, rebalances
+
+
+def run_backtest_core(settings: dict, months: int | None = None, end_offset: int = 0) -> dict:
+    """Signal generation + portfolio simulation over one test window.
+
+    months defaults to settings['backtest']['months']; end_offset shifts the
+    window end backwards so sweeps can test overlapping-but-different windows.
+    """
+    months = months or settings["backtest"]["months"]
+
+    matrix = load_close_matrix(settings).dropna(how="any")
+    rets = matrix.pct_change()
+    dataset = load_dataset(settings)
+
+    end = matrix.index[-1] - pd.DateOffset(months=end_offset)
+    start = end - pd.DateOffset(months=months)
+    dates = matrix.index[(matrix.index >= start) & (matrix.index <= end)]
+    if len(dates) < 60:
+        raise ValueError("Test window too short; increase history_years or reduce backtest months.")
+    LOGGER.info(
+        "backtest window: %s -> %s (%d trading days)", dates[0].date(), dates[-1].date(), len(dates)
+    )
+
+    rebalance_set = _rebalance_dates(dates)
+    views: dict[pd.Timestamp, pd.Series] = {}
+    for date in dates:
+        if date in rebalance_set:
+            views[date] = expected_returns_at(date, dataset, settings)
+
+    equity, rebalances = _simulate(views, dates, rets, settings)
+    return {
+        "matrix": matrix,
+        "rets": rets,
+        "dates": dates,
+        "rebalance_set": rebalance_set,
+        "equity": equity,
+        "rebalances": rebalances,
+        "views": views,
+    }
+
+
+def placebo_backtest(
+    views: dict[pd.Timestamp, pd.Series],
+    dates: pd.DatetimeIndex,
+    rets: pd.DataFrame,
+    settings: dict,
+    n_runs: int = 20,
+    seed: int = 42,
+) -> pd.DataFrame:
+    """Re-solve the portfolio loop with view values permuted across tickers at
+    each rebalance: preserves the signals' distribution, destroys their pairing
+    with specific stocks. If real performance sits inside this distribution,
+    the return comes from the optimizer's prior, not the model."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    for run in range(n_runs):
+        permuted = {
+            date: pd.Series(rng.permutation(v.values), index=v.index) for date, v in views.items()
+        }
+        equity, _ = _simulate(permuted, dates, rets, settings)
+        metrics = compute_metrics(equity, settings["backtest"]["tbill_annual_rate"])
+        rows.append({"run": run, "total_return": metrics["total_return"], "sharpe": metrics["sharpe"]})
+    return pd.DataFrame(rows)
+
+
+def basket_curve(core: dict) -> pd.Series:
+    """Equal-weight buy-and-hold basket proxy for a core window."""
+    matrix, dates = core["matrix"], core["dates"]
+    return matrix.loc[dates].div(matrix.loc[dates[0]]).mean(axis=1)
+
+
+def write_attribution(core: dict) -> None:
+    """Per-rebalance weights and next-month portfolio return."""
+    rows = []
+    rebalances = core["rebalances"]
+    for i, record in enumerate(rebalances):
+        next_date = rebalances[i + 1]["date"] if i + 1 < len(rebalances) else core["dates"][-1]
+        month_return = core["equity"].loc[next_date] / core["equity"].loc[record["date"]] - 1.0
+        rows.append(
+            {
+                "rebalance_date": record["date"].date(),
+                "month_return": float(month_return),
+                "weights": json.dumps({k: round(v, 4) for k, v in record["weights"].items()}),
+            }
+        )
+    pd.DataFrame(rows).to_csv(REPORTS_DIR / "rebalance_attribution.csv", index=False)
+
+
+def run_backtest(settings: dict | None = None) -> dict:
+    settings = settings or load_settings()
+    ensure_dirs()
+    core = run_backtest_core(settings)
+    equity, dates = core["equity"], core["dates"]
+    tbill_rate = settings["backtest"]["tbill_annual_rate"]
+
+    usd = load_series(settings["macro"]["usd_ticker"]).reindex(dates).ffill()
+    usd_norm = usd / usd.iloc[0]
 
     curves: dict[str, pd.Series] = {
         "strategy_egp": equity,
-        "basket_egx30_proxy": matrix.loc[dates].div(matrix.loc[dates[0]]).mean(axis=1),
+        "basket_egx30_proxy": basket_curve(core),
         "tbills_egp": pd.Series(
             ((1.0 + tbill_rate) ** (1.0 / TRADING_DAYS)) ** np.arange(len(dates)), index=dates
         ),
@@ -121,8 +209,9 @@ def run_backtest(settings: dict | None = None) -> dict:
     metrics_df = pd.DataFrame(metrics).T
     metrics_df.to_csv(REPORTS_DIR / "backtest_metrics.csv")
 
+    write_attribution(core)
     _plot_equity(curves, equity / usd_norm)
-    _plot_weights(rebalance_weights)
+    _plot_weights({r["date"]: r["weights"] for r in core["rebalances"]})
     return {
         "metrics": metrics_df,
         "charts": [

@@ -84,6 +84,22 @@ def cmd_collect_news(args) -> None:
     print(f"New items: {stats['new_items']}; per-feed candidates: {stats['feeds']}")
 
 
+def cmd_robustness(args) -> None:
+    from egx_ai.robustness import run_robustness
+
+    run_robustness(load_settings(), n_placebo=args.runs)
+
+
+def cmd_paper_trade(args) -> None:
+    from egx_ai.paper import paper_trade
+
+    result = paper_trade(load_settings())
+    if result["appended"]:
+        print(f"Decision recorded for {result['date']}.")
+    else:
+        print(f"Decision for {result['date']} already recorded; nothing appended.")
+
+
 def cmd_run_all(args) -> None:
     from egx_ai.backtest import run_backtest
     from egx_ai.data.prices import pull_prices
@@ -113,6 +129,14 @@ def main() -> None:
 
     sub.add_parser("backtest", help="monthly-rebalance walk-forward backtest").set_defaults(func=cmd_backtest)
     sub.add_parser("collect-news", help="collect news headlines into data/news/").set_defaults(func=cmd_collect_news)
+
+    robustness = sub.add_parser("robustness", help="placebo test + multi-window sweep")
+    robustness.add_argument("--runs", type=int, default=20, help="number of placebo runs")
+    robustness.set_defaults(func=cmd_robustness)
+
+    sub.add_parser("paper-trade", help="record today's decision into data/decisions/").set_defaults(
+        func=cmd_paper_trade
+    )
 
     run_all = sub.add_parser("run-all", help="pull-data -> train -> backtest")
     run_all.add_argument("--years", type=int, default=None)

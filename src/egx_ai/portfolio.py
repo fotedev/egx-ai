@@ -50,9 +50,15 @@ def capped_equal_weights(tickers: list[str], max_weight: float) -> dict[str, flo
 
 
 def _annualize(expected_5d: pd.Series) -> pd.Series:
-    """Scale 5-day expected returns to an annual horizon (geometric, sanity-clipped)."""
-    clipped = expected_5d.clip(lower=-0.5, upper=1.0)
-    return (1.0 + clipped) ** (ANNUALIZATION_DAYS / 5) - 1.0
+    """Scale 5-day expected returns to an annual horizon for the BL views.
+
+    Linear (arithmetic) scaling: geometric annualization of weekly returns
+    explodes for moderate values ((1+r)^50.4) and makes max-Sharpe infeasible.
+    Views are sanity-clipped to +/-20% weekly, +/-100% annualized.
+    """
+    weekly = expected_5d.clip(lower=-0.2, upper=0.2)
+    annual = weekly * (ANNUALIZATION_DAYS / 5)
+    return annual.clip(lower=-1.0, upper=1.0)
 
 
 def _black_litterman(hist: pd.DataFrame, views: pd.Series, max_weight: float) -> dict[str, float]:

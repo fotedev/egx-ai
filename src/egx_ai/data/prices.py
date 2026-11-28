@@ -7,6 +7,7 @@ helpers rebuild aligned close-price matrices for the model and backtest layers.
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -23,6 +24,13 @@ def _safe_name(ticker: str) -> str:
 
 def _cached_path(ticker: str) -> Path:
     return PRICES_DIR / f"{_safe_name(ticker)}.parquet"
+
+
+def _atomic_write_parquet(frame: pd.DataFrame, path: Path) -> None:
+    """Write to a temp file then replace, so concurrent readers never see a torn file."""
+    tmp = path.with_suffix(".tmp.parquet")
+    frame.to_parquet(tmp)
+    os.replace(tmp, path)
 
 
 def _history(ticker: str, years: int) -> pd.DataFrame | None:
@@ -73,7 +81,7 @@ def pull_prices(years: int | None = None) -> dict[str, pd.DataFrame]:
             continue
         if ticker == macro["usd_ticker"]:
             frame = _ensure_fx_direction(frame)
-        frame.to_parquet(_cached_path(ticker))
+        _atomic_write_parquet(frame, _cached_path(ticker))
         frames[ticker] = frame
         span_years = (frame.index[-1] - frame.index[0]).days / 365.0
         LOGGER.info("%s: %d rows, %.1f years coverage", ticker, len(frame), span_years)
