@@ -319,6 +319,8 @@ name = "egx-ai"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "beautifulsoup4" },
+    { name = "curl-cffi" },
     { name = "feedparser" },
     { name = "lightgbm" },
     { name = "matplotlib" },
@@ -341,6 +343,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "beautifulsoup4", specifier = ">=4.12" },
+    { name = "curl-cffi", specifier = ">=0.7" },
     { name = "feedparser", specifier = ">=6.0" },
     { name = "lightgbm", specifier = ">=4.3" },
     { name = "matplotlib", specifier = ">=3.8" },

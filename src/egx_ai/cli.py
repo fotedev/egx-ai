@@ -88,6 +88,13 @@ def cmd_collect_news(args) -> None:
     print(f"New items: {stats['new_items']}; per-feed candidates: {stats['feeds']}")
 
 
+def cmd_collect_disclosures(args) -> None:
+    from egx_ai.data.disclosures import collect_disclosures
+
+    stats = collect_disclosures(load_settings())
+    print(f"EGX disclosures: {stats['found']} on the listing, {stats['new_items']} new.")
+
+
 def cmd_robustness(args) -> None:
     from egx_ai.robustness import run_robustness
 
@@ -146,6 +153,9 @@ def main() -> None:
 
     sub.add_parser("backtest", help="monthly-rebalance walk-forward backtest").set_defaults(func=cmd_backtest)
     sub.add_parser("collect-news", help="collect news headlines into data/news/").set_defaults(func=cmd_collect_news)
+    sub.add_parser("collect-disclosures", help="collect official EGX disclosure metadata").set_defaults(
+        func=cmd_collect_disclosures
+    )
 
     robustness = sub.add_parser("robustness", help="placebo test + multi-window sweep")
     robustness.add_argument("--runs", type=int, default=20, help="number of placebo runs")

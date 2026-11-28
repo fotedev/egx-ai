@@ -89,6 +89,31 @@ rates), and the news feeds/keywords.
 yfinance coverage of EGX varies per ticker — `pull-data` logs any series that
 came back empty; remove or replace those in the config.
 
+## Data sources (verified 2026-11-28)
+
+Every source below was probed live before integration; dead ends are listed so
+nobody re-probes them.
+
+| need | source | method | status |
+| --- | --- | --- | --- |
+| Egypt 3M T-bill yield | investing.com `rates-bonds/egypt-3-month-bond-yield` | public HTML table, accumulated daily into `data/prices/` | working |
+| EGX30 index | investing.com `indices/egx30` | same accumulator | working |
+| EGX disclosures | egx.com.eg `NewsSearch.aspx` | rendered via r.jina.ai; listing metadata (title/company/date/NewsID), ~10 latest per run | working (detail pages need a headless browser — roadmap) |
+| Arabic news | Arab Finance RSS, Amwal Al Ghad WP-REST JSON, Enterprise Arabic | feedparser / wp-json | working |
+| English news | Enterprise Egypt, Egypt Independent business | RSS | working |
+| USD/EGP + gold + equities | Yahoo Finance (yfinance, `.CA` suffixes) | `pull-data` | working |
+
+**Verified dead ends:** FRED and EconDB have no Egypt T-bill series;
+TradingEconomics/WorldGovernmentBonds hide series behind JS; egx.com.eg serves
+empty JS shells even to TLS-impersonated browsers (hence the renderer); Zawya,
+Reuters, Asharq Business, Al Borsa, Hapi — blocked or dead. The official EGX33
+constituents page does not render through any verified path, so the Shariah
+list stays a manual seed config until a headless-browser round.
+
+The T-bill and EGX30 caches **accumulate** — each `pull-data` adds the latest
+daily window. Until they cover ≥90% of a backtest window, the risk-free rate
+falls back to the constant in `settings.yaml` with an explicit warning.
+
 ## Data collection
 
 `data/news/news.jsonl` is committed so the Arabic dataset grows in the repo.

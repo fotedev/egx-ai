@@ -20,6 +20,8 @@ jobs:
         run: uv sync
       - name: Collect news
         run: uv run egx-ai collect-news
+      - name: Collect EGX disclosures (non-blocking — renderer can rate-limit)
+        run: uv run egx-ai collect-disclosures || echo "disclosures skipped this run"
       - name: Commit collected data
         run: |
           git config user.name "github-actions[bot]"

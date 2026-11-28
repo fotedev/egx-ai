@@ -1,8 +1,11 @@
-"""Historical Egyptian T-bill yields from FRED (keyless CSV endpoint).
+"""Egyptian T-bill yield source chain (investing.com accumulator -> constant fallback).
 
-The constant rate in settings.yaml is only a fallback: real yields moved
-between hiking cycles and cuts, so Sharpe ratios and the T-bills benchmark
-use the historical curve when it is available.
+Real yields moved between hiking cycles and cuts, so the constant rate in
+settings.yaml is only a last-resort fallback. The verified scrapeable source is
+investing.com's public 3M historical table (~30 daily values per fetch), which
+we accumulate into our own cache; the backtest uses the accumulated series only
+when it covers (nearly) the whole test window, otherwise it falls back with a
+clear warning — no silently mixed risk-free rates.
 """
 
 from __future__ import annotations
@@ -10,70 +13,74 @@ from __future__ import annotations
 import logging
 
 import pandas as pd
-import requests
 
 from egx_ai.config import PRICES_DIR, ensure_dirs, load_settings
+from egx_ai.data.investing import accumulate, atomic_parquet, fetch_investing_table
 
 LOGGER = logging.getLogger(__name__)
 
-FRED_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
+# Plausible daily T-bill yield range (decimal annualized) — sanity gate so a
+# mis-parsed table never poisons the cache.
+MIN_RATE, MAX_RATE = 0.05, 0.60
+MIN_COVERAGE = 0.9  # fraction of the backtest calendar the series must cover
 
 
-def _cached_path(series_id: str):
-    return PRICES_DIR / f"tbill_{series_id.lower()}.parquet"
+def _cache_path(settings: dict):
+    slug = settings["backtest"]["tbill_investing_slug"]
+    return PRICES_DIR / f"tbill_{slug.replace('/', '_')}.parquet"
 
 
-def fetch_tbill_monthly(settings: dict) -> pd.Series | None:
-    """Download the monthly T-bill series (percent per annum) and cache it."""
-    series_id = settings["backtest"]["tbill_fred_series"]
-    try:
-        response = requests.get(FRED_CSV_URL.format(series_id=series_id), timeout=30)
-        response.raise_for_status()
-    except Exception as exc:
-        LOGGER.warning("FRED download failed for %s (%s)", series_id, exc)
+def fetch_tbill_investing(settings: dict) -> pd.Series | None:
+    """Fetch the latest investing.com window and merge it into the cache."""
+    settings = settings or load_settings()
+    slug = settings["backtest"]["tbill_investing_slug"]
+    fresh = fetch_investing_table(slug)
+    if fresh is None:
         return None
-    try:
-        frame = pd.read_csv(pd.io.common.BytesIO(response.content))
-        date_col = frame.columns[0]  # "observation_date"
-        value_col = frame.columns[1]  # series id or "value"
-        series = pd.Series(
-            pd.to_numeric(frame[value_col], errors="coerce").values,
-            index=pd.to_datetime(frame[date_col]),
-            name="tbill_rate",
-        ).dropna()
-    except Exception as exc:
-        LOGGER.warning("FRED CSV parse failed for %s (%s)", series_id, exc)
+    rates = fresh["price"] / 100.0  # percent per annum -> decimal
+    in_range = (rates >= MIN_RATE) & (rates <= MAX_RATE)
+    if not in_range.any():
+        LOGGER.warning("investing.com %s: values outside sane T-bill range; not caching", slug)
         return None
-    if series.empty:
-        LOGGER.warning("FRED series %s came back empty", series_id)
-        return None
+    rates = rates[in_range]
+
+    path = _cache_path(settings)
+    existing = None
+    if path.exists():
+        existing = pd.read_parquet(path)["rate"]
+    merged = accumulate(existing, rates.rename("rate").to_frame())
     ensure_dirs()
-    tmp = _cached_path(series_id).with_suffix(".tmp.parquet")
-    series.to_frame().to_parquet(tmp)
-    tmp.replace(_cached_path(series_id))
-    LOGGER.info("FRED %s: %d monthly observations (%s -> %s)", series_id, len(series), series.index[0].date(), series.index[-1].date())
-    return series
-
-
-def load_tbill_monthly(settings: dict) -> pd.Series | None:
-    path = _cached_path(settings["backtest"]["tbill_fred_series"])
-    if not path.exists():
-        return fetch_tbill_monthly(settings)
-    cached = pd.read_parquet(path)["tbill_rate"]
-    return cached if not cached.empty else None
-
-
-def monthly_to_daily(monthly: pd.Series, calendar: pd.DatetimeIndex) -> pd.Series:
-    """Expand monthly annualized rates to a daily step series on the calendar.
-
-    Leading calendar dates (before the first observation) backfill from it."""
-    aligned = monthly.reindex(monthly.index.union(calendar)).ffill().bfill().reindex(calendar)
-    return aligned / 100.0  # percent per annum -> decimal
+    atomic_parquet(merged, path)
+    LOGGER.info(
+        "tbill cache: %d daily values (%s -> %s)", len(merged), merged.index[0].date(), merged.index[-1].date()
+    )
+    return merged["rate"]
 
 
 def load_tbill_daily(settings: dict, calendar: pd.DatetimeIndex) -> pd.Series | None:
-    """Daily historical T-bill rate series on the given calendar, or None."""
-    monthly = load_tbill_monthly(settings)
-    if monthly is None:
+    """Accumulated daily T-bill series on `calendar`, or None for fallback.
+
+    Forward-fill only — dates before the first cached observation stay NaN and
+    count against coverage, so a recent-only cache can never fake full history.
+    Requires >= MIN_COVERAGE of the calendar so the Sharpe ratio never mixes
+    historical and constant risk-free rates silently."""
+    path = _cache_path(settings)
+    if not path.exists():
+        LOGGER.warning("No accumulated T-bill series; using the constant fallback rate.")
         return None
-    return monthly_to_daily(monthly, calendar)
+    cached = pd.read_parquet(path)["rate"]
+    aligned = cached.reindex(cached.index.union(calendar)).ffill().reindex(calendar)
+    coverage = float(aligned.notna().mean())
+    if coverage < MIN_COVERAGE:
+        LOGGER.warning(
+            "T-bill series covers only %.0f%% of the backtest window; using the constant fallback rate "
+            "(accumulating daily — the series grows with each pull-data run).",
+            coverage * 100,
+        )
+        return None
+    return aligned
+
+
+def fetch_tbill_monthly(settings: dict) -> pd.Series | None:
+    """Legacy name kept for CLI compatibility; now delegates to the investing source."""
+    return fetch_tbill_investing(settings)
