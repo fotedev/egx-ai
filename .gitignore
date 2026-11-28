@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Local caches and outputs (data/news IS committed and accumulates in the repo)
+data/prices/
+data/processed/
+reports/
+
+# OS noise
+Thumbs.db
+.DS_Store
+ai-project-for-EGX.md

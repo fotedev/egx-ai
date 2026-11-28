@@ -1,0 +1,67 @@
+# EGX-AI configuration.
+# Everything tunable lives here so experiments never require code edits.
+
+history_years: 5
+
+universe:
+  # EGX30 leaders; Yahoo Finance uses the ".CA" suffix for Egyptian equities.
+  # yfinance coverage of EGX varies per ticker — `pull-data` logs any sparse
+  # series; remove or replace those here.
+  equities:
+    - COMI.CA   # Commercial International Bank
+    - TMGH.CA   # Talaat Moustafa Group
+    - HRHO.CA   # EFG Holding
+    - SWDY.CA   # Elsewedy Electric
+    - ETEL.CA   # Telecom Egypt
+    - EGAL.CA   # Egypt Kuwait Holding
+    - ABUK.CA   # Abu Qir Fertilizers
+    - MFSC.CA   # Misr Fertilizers (MOPCO)
+    - EAST.CA   # Eastern Company
+    - AMOC.CA   # Alexandria Mineral Oils Company
+    - SKPC.CA   # Sidi Kerir Petrochemicals
+    - ORHD.CA   # Orascom Development Holding
+
+macro:
+  usd_ticker: "EGP=X"        # Yahoo's USD/EGP quote (normalized to USD/EGP on load)
+  gold_ticker: "GC=F"        # COMEX gold futures, USD/oz
+  benchmark_ticker: "EGX30"  # tried first; the backtest falls back to an
+                             # equal-weight basket proxy when this is unavailable
+
+model:
+  horizon_days: 5            # predict the forward N-day return
+  lgbm:
+    n_estimators: 300
+    learning_rate: 0.05
+    num_leaves: 31
+    min_child_samples: 50    # overfitting guard for small EGX data (doc recommendation)
+    subsample: 0.9
+    colsample_bytree: 0.8
+
+portfolio:
+  cov_window_days: 252       # lookback for covariance estimation
+  max_weight: 0.25           # hard cap per stock; avoids extreme Markowitz weights
+
+backtest:
+  months: 18                 # walk-forward test window at the end of the history
+  commission_per_side: 0.0035  # ~0.3-0.5% round-trip in Egypt; charged per side
+  tbill_annual_rate: 0.22    # T-bill yield proxy — update from CBE corridor rates
+
+news:
+  # Verified working RSS endpoints (2026-11-28). Mubasher (/rss/ -> 404) and
+  # Al Borsa (DNS failure) did not serve RSS; revisit and re-add as needed.
+  feeds:
+    - name: enterprise_eg
+      url: "https://enterpriseam.com/egypt/feed/"
+    - name: enterprise_eg_ar
+      url: "https://enterpriseam.com/egypt-ar/feed/"
+  keywords:
+    - "EGX"
+    - "البورصة المصرية"
+    - "COMI"
+    - "البنك التجاري الدولي"
+    - "طلعت مصطفى"
+    - "سويدي"
+    - "أوراسكوم"
+    - "فوري"
+    - "اتصالات مصر"
+    - "المركزي المصري"
