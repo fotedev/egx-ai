@@ -86,6 +86,22 @@ def _hrp(hist: pd.DataFrame, max_weight: float) -> dict[str, float] | None:
     return (capped / capped.sum()).to_dict()
 
 
+def filter_universe(expected_5d: pd.Series, settings: dict, shariah: bool = False) -> pd.Series:
+    """Restrict the tradable universe (Shariah-compliant names when requested)."""
+    if not shariah:
+        return expected_5d
+    compliant = settings.get("shariah", {}).get("compliant") or []
+    if not compliant:
+        LOGGER.warning("shariah.compliant list is empty; no filter applied.")
+        return expected_5d
+    filtered = expected_5d[expected_5d.index.isin(compliant)]
+    if len(filtered) < 2:
+        raise ValueError(
+            "Too few Shariah-compliant names with signals; check shariah.compliant in settings.yaml."
+        )
+    return filtered
+
+
 def build_weights(expected_5d: pd.Series, asof: pd.Timestamp, settings: dict) -> dict[str, float]:
     max_weight = settings["portfolio"]["max_weight"]
     window = settings["portfolio"]["cov_window_days"]
@@ -96,6 +112,7 @@ def build_weights(expected_5d: pd.Series, asof: pd.Timestamp, settings: dict) ->
     if len(tickers) < 2:
         LOGGER.warning("Too few usable tickers; falling back to capped equal weights.")
         return capped_equal_weights(list(expected_5d.index), max_weight)
+    hist = hist[tickers]  # optimize ONLY over the signal universe (e.g. Shariah filter)
 
     # A cap below 1/len(tickers) is infeasible; relax it rather than fail.
     effective_cap = max_weight if len(tickers) >= 1.0 / max_weight else 1.0

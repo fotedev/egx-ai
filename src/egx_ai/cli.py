@@ -59,14 +59,15 @@ def cmd_train(args) -> None:
 
 def cmd_optimize(args) -> None:
     from egx_ai.model import expected_returns_at
-    from egx_ai.portfolio import build_weights
+    from egx_ai.portfolio import build_weights, filter_universe
 
     settings = load_settings()
     dataset = load_dataset(settings)
     asof = pd.Timestamp(args.asof) if args.asof else dataset["date"].max()
     expected = expected_returns_at(asof, dataset, settings)
+    expected = filter_universe(expected, settings, shariah=args.shariah)
     weights = build_weights(expected, asof, settings)
-    print(f"Portfolio weights as of {asof.date()}:")
+    print(f"Portfolio weights as of {asof.date()}" + (" (Shariah mode):" if args.shariah else ":"))
     for ticker, weight in sorted(weights.items(), key=lambda kv: -kv[1]):
         print(f"  {ticker:<10} {weight:6.1%}")
 
@@ -125,6 +126,7 @@ def main() -> None:
 
     optimize = sub.add_parser("optimize", help="portfolio weights as of a date")
     optimize.add_argument("--asof", type=str, default=None)
+    optimize.add_argument("--shariah", action="store_true", help="restrict to the Shariah-compliant universe")
     optimize.set_defaults(func=cmd_optimize)
 
     sub.add_parser("backtest", help="monthly-rebalance walk-forward backtest").set_defaults(func=cmd_backtest)

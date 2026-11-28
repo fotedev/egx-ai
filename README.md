@@ -70,7 +70,7 @@ Reports land in `reports/`: `equity_curves.png`, `weights_over_time.png`,
 | `pull-data [--years N]` | download + cache Yahoo Finance history |
 | `features` | build the pooled (date, ticker) feature table |
 | `train` | walk-forward validation vs the naive baseline |
-| `optimize [--asof YYYY-MM-DD]` | print Black-Litterman weights for a date |
+| `optimize [--asof DATE] [--shariah]` | Black-Litterman weights for a date / universe |
 | `backtest` | monthly-rebalance walk-forward backtest |
 | `collect-news` | collect RSS headlines (dedup by URL) |
 | `robustness [--runs N]` | placebo test + multi-window sweep + attribution |
@@ -124,13 +124,44 @@ artifacts, not investment advice.
 uv run egx-ai paper-trade
 ```
 
+## Dashboard
+
+```bash
+uv run streamlit run src/egx_ai/dashboard.py
+```
+
+Five tabs: **Overview** (backtest metrics + charts), **Portfolio** (live
+Black-Litterman weights with a Shariah toggle), **Stocks** (per-ticker SHAP
+drivers and an Arabic decision rationale), **News** (the collected Arabic
+dataset), and **Track record** (the committed paper-trading decisions).
+
+Explanations use LightGBM's native SHAP (`pred_contrib`) — no extra
+dependency — and the Arabic rationales are deterministic templates built from
+the top contributing features. LLM-polished prose remains a roadmap item.
+
+## Shariah mode
+
+`shariah.compliant` in `settings.yaml` holds the compliant universe (the
+default seed list excludes the conventional bank, financial services, and the
+diversified holding). Apply it with:
+
+```bash
+uv run egx-ai optimize --shariah
+```
+
+or the dashboard toggle. **Verify the list against the official semiannual
+EGX33 constituents before relying on it** — it is a research seed, not a
+certified index replication.
+
 ## Roadmap
 
-- [ ] SHAP explanations + Arabic-language decision rationale (LLM layer)
-- [ ] EGX33 Shariah-compliant filter
-- [ ] Streamlit dashboard
-- [ ] Live paper trading with a public track record
+- [x] Live paper trading with a public track record
+- [x] SHAP feature attributions + Arabic decision rationale
+- [x] EGX33 Shariah-compliant filter (seed list — verify vs official constituents)
+- [x] Streamlit dashboard
+- [ ] LLM-polished Arabic explanations (API layer)
 - [ ] Historical T-bill yield series instead of the constant-rate proxy
+- [ ] Larger placebo runs (100+) for a tighter significance bound
 
 ## Disclaimer
 

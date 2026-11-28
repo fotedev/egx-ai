@@ -62,9 +62,9 @@ def walk_forward_scores(dataset: pd.DataFrame, settings: dict, n_splits: int = 5
     }
 
 
-def expected_returns_at(asof: pd.Timestamp, dataset: pd.DataFrame, settings: dict) -> pd.Series:
-    """Train on all labeled rows strictly before asof; predict one 5-day expected
-    return per ticker from its latest available feature row <= asof."""
+def trained_model_at(asof: pd.Timestamp, dataset: pd.DataFrame, settings: dict) -> tuple[LGBMRegressor, pd.DataFrame]:
+    """Train on all labeled rows strictly before asof and return (model, snapshot),
+    where snapshot holds each ticker's latest feature row <= asof."""
     asof = pd.Timestamp(asof)
     past = dataset[dataset["date"] < asof].dropna(subset=[TARGET])
     if len(past) < MIN_TRAIN_ROWS:
@@ -78,5 +78,12 @@ def expected_returns_at(asof: pd.Timestamp, dataset: pd.DataFrame, settings: dic
     model.fit(train[cols], train[TARGET])
 
     snapshot = dataset[dataset["date"] <= asof].sort_values("date").groupby("ticker").tail(1)
-    preds = model.predict(snapshot[cols])
+    return model, snapshot
+
+
+def expected_returns_at(asof: pd.Timestamp, dataset: pd.DataFrame, settings: dict) -> pd.Series:
+    """Train on all labeled rows strictly before asof; predict one 5-day expected
+    return per ticker from its latest available feature row <= asof."""
+    model, snapshot = trained_model_at(asof, dataset, settings)
+    preds = model.predict(snapshot[feature_columns(dataset)])
     return pd.Series(preds, index=snapshot["ticker"].values)

@@ -39,6 +39,22 @@ macro:
   benchmark_ticker: "EGX30"  # tried first; the backtest falls back to an
                              # equal-weight basket proxy when this is unavailable
 
+shariah:
+  # EGX33 Shariah-style seed list: conventional banks and financial-services
+  # names are excluded (COMI, HRHO), as is the diversified holding EGAL.
+  # Verify against the official semiannual EGX33 constituents before relying
+  # on this for anything beyond research.
+  compliant:
+    - TMGH.CA
+    - SWDY.CA
+    - ETEL.CA
+    - ABUK.CA
+    - MFSC.CA
+    - EAST.CA
+    - AMOC.CA
+    - SKPC.CA
+    - ORHD.CA
+
 model:
   horizon_days: 5            # predict the forward N-day return
   lgbm:
