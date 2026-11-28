@@ -10,7 +10,7 @@ from lightgbm import LGBMRegressor
 from scipy.stats import spearmanr
 from sklearn.model_selection import TimeSeriesSplit
 
-from egx_ai.features import FEATURES, TARGET
+from egx_ai.features import TARGET, feature_columns
 
 LOGGER = logging.getLogger(__name__)
 
@@ -41,7 +41,8 @@ def walk_forward_scores(dataset: pd.DataFrame, settings: dict, n_splits: int = 5
     model, per the project's honesty rules."""
     horizon = settings["model"]["horizon_days"]
     df = dataset.dropna(subset=[TARGET]).sort_values(["date", "ticker"]).reset_index(drop=True)
-    X, y = df[FEATURES], df[TARGET]
+    cols = feature_columns(df)
+    X, y = df[cols], df[TARGET]
     preds = pd.Series(np.nan, index=df.index)
     for train_idx, test_idx in TimeSeriesSplit(n_splits=n_splits, gap=horizon).split(X):
         model = LGBMRegressor(**_lgbm_params(settings))
@@ -71,10 +72,11 @@ def expected_returns_at(asof: pd.Timestamp, dataset: pd.DataFrame, settings: dic
             f"Only {len(past)} labeled training rows before {asof.date()}; "
             "increase history_years in config/settings.yaml."
         )
-    train = past.dropna(subset=FEATURES)
+    cols = feature_columns(dataset)
+    train = past.dropna(subset=cols)
     model = LGBMRegressor(**_lgbm_params(settings))
-    model.fit(train[FEATURES], train[TARGET])
+    model.fit(train[cols], train[TARGET])
 
     snapshot = dataset[dataset["date"] <= asof].sort_values("date").groupby("ticker").tail(1)
-    preds = model.predict(snapshot[FEATURES])
+    preds = model.predict(snapshot[cols])
     return pd.Series(preds, index=snapshot["ticker"].values)

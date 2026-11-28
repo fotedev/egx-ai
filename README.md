@@ -1,5 +1,7 @@
 # EGX-AI
 
+[https://github.com/fotedev/egx-ai](https://github.com/fotedev/egx-ai)
+
 An open-source **decision-support prototype** for the Egyptian Exchange (EGX):
 machine-learning signals, operations-research portfolio construction, and a
 strict walk-forward backtest that reports results in EGP **and** USD.
@@ -16,10 +18,11 @@ hurdle is beating T-bills, not just "making money". This project builds the
 honest version of the pipeline:
 
 1. **Quant layer** — LightGBM on tabular features (RSI, MACD, realized vol,
-   lag returns, USD/EGP and gold momentum) predicts the forward 5-day return
-   per stock. Validated walk-forward with an expanding training window and a
-   horizon-embargoed gap; **always compared against the naive baseline**
-   ("tomorrow = today") before anyone trusts it.
+   multi-horizon momentum, volatility regime, USD/EGP and gold momentum,
+   basket-relative returns, leave-one-out sector excess) predicts the forward
+   5-day return per stock. Validated walk-forward with an expanding training
+   window and a horizon-embargoed gap; **always compared against the naive
+   baseline** ("tomorrow = today") before anyone trusts it.
 2. **OR layer** — expected returns enter **Black-Litterman** as absolute views
    on top of an equal-weight market prior; covariance uses **Ledoit-Wolf**
    shrinkage; a hard 25% per-stock cap prevents the classic Markowitz blow-up.
@@ -47,6 +50,7 @@ Requires [uv](https://docs.astral.sh/uv/). Python 3.12 is pinned (quant
 library wheels are not yet reliable on the newest 3.14).
 
 ```bash
+git clone https://github.com/fotedev/egx-ai && cd egx-ai
 uv sync                      # creates .venv on Python 3.12 and installs deps
 uv run egx-ai pull-data      # 5y of EGX equities + USD/EGP + gold → data/prices/
 uv run egx-ai train          # walk-forward metrics vs the naive baseline

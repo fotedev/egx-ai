@@ -20,6 +20,18 @@ universe:
     - AMOC.CA   # Alexandria Mineral Oils Company
     - SKPC.CA   # Sidi Kerir Petrochemicals
     - ORHD.CA   # Orascom Development Holding
+  # Sector map powering the sector-excess and one-hot features
+  sectors:
+    banks: [COMI.CA]
+    financial_services: [HRHO.CA]
+    telecom: [ETEL.CA]
+    diversified: [EGAL.CA]
+    real_estate: [TMGH.CA, ORHD.CA]
+    fertilizers: [ABUK.CA, MFSC.CA]
+    tobacco: [EAST.CA]
+    oil_gas: [AMOC.CA]
+    petrochemicals: [SKPC.CA]
+    industrials: [SWDY.CA]
 
 macro:
   usd_ticker: "EGP=X"        # Yahoo's USD/EGP quote (normalized to USD/EGP on load)
