@@ -35,8 +35,8 @@ def run_robustness(settings: dict | None = None, n_placebo: int = 20, seed: int 
     LOGGER.info("primary window: real backtest...")
     core = run_backtest_core(settings)
     write_attribution(core)
-    real = compute_metrics(core["equity"], tbill_rate)
-    basket = compute_metrics(basket_curve(core), tbill_rate)
+    real = compute_metrics(core["equity"], tbill_rate, rf_curve=core["rf_curve"])
+    basket = compute_metrics(basket_curve(core), tbill_rate, rf_curve=core["rf_curve"])
 
     LOGGER.info("placebo: %d permuted-view runs...", n_placebo)
     placebo_df = placebo_backtest(
@@ -44,6 +44,7 @@ def run_robustness(settings: dict | None = None, n_placebo: int = 20, seed: int 
         core["dates"],
         core["rets"],
         settings,
+        rf_curve=core["rf_curve"],
         n_runs=n_placebo,
         seed=seed,
     )
@@ -53,8 +54,8 @@ def run_robustness(settings: dict | None = None, n_placebo: int = 20, seed: int 
     for months in SWEEP_MONTHS:
         for offset in SWEEP_END_OFFSETS:
             window = run_backtest_core(settings, months=months, end_offset=offset)
-            strat = compute_metrics(window["equity"], tbill_rate)
-            bench = compute_metrics(basket_curve(window), tbill_rate)
+            strat = compute_metrics(window["equity"], tbill_rate, rf_curve=window["rf_curve"])
+            bench = compute_metrics(basket_curve(window), tbill_rate, rf_curve=window["rf_curve"])
             sweep_rows.append(
                 {
                     "window_months": months,

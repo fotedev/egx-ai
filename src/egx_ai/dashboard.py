@@ -14,6 +14,7 @@ from egx_ai.config import DECISIONS_PATH, NEWS_PATH, REPORTS_DIR, load_settings
 from egx_ai.explain import arabic_rationale, explain_tickers, feature_display_name
 from egx_ai.features import load_dataset
 from egx_ai.model import expected_returns_at
+from egx_ai.paper import track_report
 from egx_ai.portfolio import build_weights, filter_universe
 
 st.set_page_config(page_title="EGX-AI", page_icon="📊", layout="wide")
@@ -152,9 +153,11 @@ def main() -> None:
     with record:
         st.caption(
             "Daily decisions recorded by `paper-trade` (and the GitHub Action) — "
-            "timestamped before the future happens."
+            "timestamped before the future happens. Matured decisions show their "
+            "realized 5-day outcome."
         )
-        st.dataframe(load_decisions(), use_container_width=True, height=480)
+        st.dataframe(track_report(load_settings()), use_container_width=True, height=260, hide_index=True)
+        st.dataframe(load_decisions(), use_container_width=True, height=380)
 
 
 if __name__ == "__main__":

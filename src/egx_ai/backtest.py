@@ -27,6 +27,7 @@ import pandas as pd  # noqa: E402
 
 from egx_ai.config import REPORTS_DIR, ensure_dirs, load_settings  # noqa: E402
 from egx_ai.data.prices import load_close_matrix, load_series  # noqa: E402
+from egx_ai.data.rates import load_tbill_daily  # noqa: E402
 from egx_ai.features import load_dataset  # noqa: E402
 from egx_ai.model import expected_returns_at  # noqa: E402
 from egx_ai.portfolio import build_weights  # noqa: E402
@@ -41,15 +42,18 @@ def turnover_cost(old: dict[str, float], new: dict[str, float], commission: floa
     return sum(abs(new.get(t, 0.0) - old.get(t, 0.0)) for t in traded) * commission
 
 
-def compute_metrics(curve: pd.Series, tbill_rate: float) -> dict[str, float]:
+def compute_metrics(curve: pd.Series, tbill_rate: float, rf_curve: pd.Series | None = None) -> dict[str, float]:
     daily = curve.pct_change().dropna()
     total = curve.iloc[-1] / curve.iloc[0] - 1.0
     years = max((curve.index[-1] - curve.index[0]).days / 365.25, 1e-6)
     cagr = (1.0 + total) ** (1.0 / years) - 1.0
     std = daily.std()
     vol = float(std * np.sqrt(TRADING_DAYS))
-    rf_daily = (1.0 + tbill_rate) ** (1.0 / TRADING_DAYS) - 1.0
-    sharpe = float((daily.mean() - rf_daily) / std * np.sqrt(TRADING_DAYS)) if std > 0 else 0.0
+    if rf_curve is not None:
+        rf_daily = (1.0 + rf_curve.reindex(daily.index)) ** (1.0 / TRADING_DAYS) - 1.0
+    else:
+        rf_daily = pd.Series((1.0 + tbill_rate) ** (1.0 / TRADING_DAYS) - 1.0, index=daily.index)
+    sharpe = float((daily - rf_daily).mean() / std * np.sqrt(TRADING_DAYS)) if std > 0 else 0.0
     return {
         "total_return": float(total),
         "cagr": float(cagr),
@@ -119,6 +123,9 @@ def run_backtest_core(settings: dict, months: int | None = None, end_offset: int
             views[date] = expected_returns_at(date, dataset, settings)
 
     equity, rebalances = _simulate(views, dates, rets, settings)
+    rf_curve = load_tbill_daily(settings, dates)
+    if rf_curve is None:
+        LOGGER.warning("Historical T-bill series unavailable; Sharpe/benchmark use the constant fallback rate.")
     return {
         "matrix": matrix,
         "rets": rets,
@@ -127,6 +134,7 @@ def run_backtest_core(settings: dict, months: int | None = None, end_offset: int
         "equity": equity,
         "rebalances": rebalances,
         "views": views,
+        "rf_curve": rf_curve,
     }
 
 
@@ -135,6 +143,7 @@ def placebo_backtest(
     dates: pd.DatetimeIndex,
     rets: pd.DataFrame,
     settings: dict,
+    rf_curve: pd.Series | None = None,
     n_runs: int = 20,
     seed: int = 42,
 ) -> pd.DataFrame:
@@ -149,7 +158,7 @@ def placebo_backtest(
             date: pd.Series(rng.permutation(v.values), index=v.index) for date, v in views.items()
         }
         equity, _ = _simulate(permuted, dates, rets, settings)
-        metrics = compute_metrics(equity, settings["backtest"]["tbill_annual_rate"])
+        metrics = compute_metrics(equity, settings["backtest"]["tbill_annual_rate"], rf_curve=rf_curve)
         rows.append({"run": run, "total_return": metrics["total_return"], "sharpe": metrics["sharpe"]})
     return pd.DataFrame(rows)
 
@@ -182,6 +191,7 @@ def run_backtest(settings: dict | None = None) -> dict:
     ensure_dirs()
     core = run_backtest_core(settings)
     equity, dates = core["equity"], core["dates"]
+    rf_curve = core["rf_curve"]
     tbill_rate = settings["backtest"]["tbill_annual_rate"]
 
     usd = load_series(settings["macro"]["usd_ticker"]).reindex(dates).ffill()
@@ -190,11 +200,14 @@ def run_backtest(settings: dict | None = None) -> dict:
     curves: dict[str, pd.Series] = {
         "strategy_egp": equity,
         "basket_egx30_proxy": basket_curve(core),
-        "tbills_egp": pd.Series(
-            ((1.0 + tbill_rate) ** (1.0 / TRADING_DAYS)) ** np.arange(len(dates)), index=dates
-        ),
-        "usd_egp": usd_norm,
     }
+    if rf_curve is not None:
+        curves["tbills_egp_hist"] = ((1.0 + rf_curve) ** (1.0 / TRADING_DAYS)).cumprod()
+    else:
+        curves["tbills_egp"] = pd.Series(
+            ((1.0 + tbill_rate) ** (1.0 / TRADING_DAYS)) ** np.arange(len(dates)), index=dates
+        )
+    curves["usd_egp"] = usd_norm
     try:
         bench = load_series(settings["macro"]["benchmark_ticker"]).reindex(dates).ffill()
         if bench.notna().sum() > 60:
@@ -204,8 +217,10 @@ def run_backtest(settings: dict | None = None) -> dict:
     except FileNotFoundError:
         LOGGER.info("No cached benchmark index; using the equal-weight basket as EGX30 proxy.")
 
-    metrics = {name: compute_metrics(curve, tbill_rate) for name, curve in curves.items()}
-    metrics["strategy_in_usd"] = compute_metrics(equity / usd_norm, tbill_rate)
+    metrics = {
+        name: compute_metrics(curve, tbill_rate, rf_curve=rf_curve) for name, curve in curves.items()
+    }
+    metrics["strategy_in_usd"] = compute_metrics(equity / usd_norm, tbill_rate, rf_curve=rf_curve)
     metrics_df = pd.DataFrame(metrics).T
     metrics_df.to_csv(REPORTS_DIR / "backtest_metrics.csv")
 

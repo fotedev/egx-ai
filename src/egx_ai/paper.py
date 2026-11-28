@@ -21,6 +21,72 @@ from egx_ai.features import load_dataset
 from egx_ai.model import expected_returns_at
 from egx_ai.portfolio import build_weights
 
+
+def _read_decisions() -> list[dict]:
+    records = []
+    if DECISIONS_PATH.exists():
+        with DECISIONS_PATH.open(encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    records.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+    return records
+
+
+def track_report(settings: dict | None = None) -> pd.DataFrame:
+    """Realized 5-day outcome of every recorded decision once matured.
+
+    For each decision: the portfolio return of the recorded weights over the
+    next `horizon_days` trading days, the same-window equal-weight basket, and
+    whether the model's direction call was right. Compounding runs over matured
+    decisions only.
+    """
+    settings = settings or load_settings()
+    horizon = settings["model"]["horizon_days"]
+    records = _read_decisions()
+    columns = [
+        "date", "status", "expected_port_5d", "realized_port_5d", "realized_basket_5d", "sign_hit", "cumulative",
+    ]
+    if not records:
+        return pd.DataFrame(columns=columns)
+
+    matrix = load_close_matrix(settings)
+    rows = []
+    cumulative = 1.0
+    for rec in records:
+        date = pd.Timestamp(rec["date"])
+        base = {"date": rec["date"], "status": "pending", "expected_port_5d": None,
+                "realized_port_5d": None, "realized_basket_5d": None, "sign_hit": None,
+                "cumulative": None}
+        if date not in matrix.index:
+            rows.append(base)
+            continue
+        weights = rec.get("weights", {})
+        expected_map = rec.get("expected_returns_5d", {})
+        expected_port = sum(w * expected_map.get(t, 0.0) for t, w in weights.items())
+        base["expected_port_5d"] = round(expected_port, 6)
+        pos = matrix.index.get_loc(date)
+        end_pos = pos + horizon
+        if end_pos < len(matrix.index):
+            end_date = matrix.index[end_pos]
+            growth = matrix.loc[end_date] / matrix.loc[date]
+            realized_port = float(sum(w * (growth.get(t, 1.0) - 1.0) for t, w in weights.items()))
+            realized_basket = float(growth.mean() - 1.0)
+            cumulative *= 1.0 + realized_port
+            base.update(
+                status="matured",
+                realized_port_5d=round(realized_port, 6),
+                realized_basket_5d=round(realized_basket, 6),
+                sign_hit=bool((expected_port > 0) == (realized_port > 0)),
+                cumulative=round(cumulative, 6),
+            )
+        rows.append(base)
+    return pd.DataFrame(rows)
+
 LOGGER = logging.getLogger(__name__)
 
 

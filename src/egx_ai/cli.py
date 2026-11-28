@@ -35,9 +35,12 @@ def _print_backtest(result: dict) -> None:
 
 def cmd_pull_data(args) -> None:
     from egx_ai.data.prices import pull_prices
+    from egx_ai.data.rates import fetch_tbill_monthly
 
     frames = pull_prices(args.years)
-    print(f"Cached {len(frames)} price series under data/prices/.")
+    rates = fetch_tbill_monthly(load_settings())
+    rates_note = "T-bill series cached" if rates is not None else "T-bill fetch failed (constant-rate fallback)"
+    print(f"Cached {len(frames)} price series under data/prices/; {rates_note}.")
 
 
 def cmd_features(args) -> None:
@@ -101,13 +104,25 @@ def cmd_paper_trade(args) -> None:
         print(f"Decision for {result['date']} already recorded; nothing appended.")
 
 
+def cmd_track_report(args) -> None:
+    from egx_ai.paper import track_report
+
+    report = track_report(load_settings())
+    if report.empty:
+        print("No decisions recorded yet; run: uv run egx-ai paper-trade")
+        return
+    print(report.to_string(index=False))
+
+
 def cmd_run_all(args) -> None:
     from egx_ai.backtest import run_backtest
     from egx_ai.data.prices import pull_prices
+    from egx_ai.data.rates import fetch_tbill_monthly
     from egx_ai.model import walk_forward_scores
 
     pull_prices(args.years)
     settings = load_settings()
+    fetch_tbill_monthly(settings)  # best effort; backtest falls back to the constant rate
     _print_train(walk_forward_scores(load_dataset(settings), settings))
     _print_backtest(run_backtest(settings))
 
@@ -138,6 +153,9 @@ def main() -> None:
 
     sub.add_parser("paper-trade", help="record today's decision into data/decisions/").set_defaults(
         func=cmd_paper_trade
+    )
+    sub.add_parser("track-report", help="realized outcome of matured paper decisions").set_defaults(
+        func=cmd_track_report
     )
 
     run_all = sub.add_parser("run-all", help="pull-data -> train -> backtest")

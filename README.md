@@ -75,6 +75,7 @@ Reports land in `reports/`: `equity_curves.png`, `weights_over_time.png`,
 | `collect-news` | collect RSS headlines (dedup by URL) |
 | `robustness [--runs N]` | placebo test + multi-window sweep + attribution |
 | `paper-trade` | record today's decision into the public track record |
+| `track-report` | realized 5-day outcome of matured paper decisions |
 | `run-all` | pull-data → train → backtest |
 
 ## Configuration
@@ -155,13 +156,16 @@ certified index replication.
 
 ## Roadmap
 
-- [x] Live paper trading with a public track record
+- [x] Live paper trading with a public track record (`track-report` shows matured outcomes)
 - [x] SHAP feature attributions + Arabic decision rationale
 - [x] EGX33 Shariah-compliant filter (seed list — verify vs official constituents)
 - [x] Streamlit dashboard
-- [ ] LLM-polished Arabic explanations (API layer)
-- [ ] Historical T-bill yield series instead of the constant-rate proxy
-- [ ] Larger placebo runs (100+) for a tighter significance bound
+- [ ] LLM-polished Arabic explanations (API layer; deterministic rationales shipped)
+- [ ] Historical T-bill series from a real source — the rates layer
+  (`data/rates.py`) is built and degrades gracefully to the constant fallback,
+  but no reliable keyless provider exists for Egyptian T-bill history (FRED and
+  EconDB have no series; CBE publishes auctions as PDFs). Plug a source into
+  `fetch_tbill_monthly` to activate it.
 
 ## Disclaimer
 
